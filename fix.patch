@@ -1,0 +1,84 @@
+diff --git a/rmpv/src/decode/value.rs b/rmpv/src/decode/value.rs
+index 7a0637f..788a66f 100644
+--- a/rmpv/src/decode/value.rs
++++ b/rmpv/src/decode/value.rs
+@@ -200,7 +200,12 @@ fn read_value_inner<R>(rd: &mut R, depth: u16) -> Result<Value, Error> where R:
+             let (ty, vec) = read_ext_body(rd, len, depth)?;
+             Value::Ext(ty, vec)
+         },
+-        Marker::Reserved => Value::Nil,
++        Marker::Reserved => {
++            return Err(Error::InvalidMarkerRead(io::Error::new(
++                io::ErrorKind::InvalidData,
++                "reserved marker 0xc1",
++            )))
++        },
+     };
+ 
+     Ok(val)
+diff --git a/rmpv/src/decode/value_ref.rs b/rmpv/src/decode/value_ref.rs
+index 51c1359..69a5fc9 100644
+--- a/rmpv/src/decode/value_ref.rs
++++ b/rmpv/src/decode/value_ref.rs
+@@ -255,7 +255,12 @@ fn read_value_ref_inner<'a, R>(rd: &mut R, depth: u16) -> Result<ValueRef<'a>, E
+             let (ty, vec) = read_ext_body(rd, len as usize, depth)?;
+             ValueRef::Ext(ty, vec)
+         },
+-        Marker::Reserved => ValueRef::Nil,
++        Marker::Reserved => {
++            return Err(Error::InvalidMarkerRead(io::Error::new(
++                ErrorKind::InvalidData,
++                "reserved marker 0xc1",
++            )))
++        },
+     };
+ 
+     Ok(val)
+diff --git a/rmpv/tests/decode.rs b/rmpv/tests/decode.rs
+index 5430d9b..c6720d9 100644
+--- a/rmpv/tests/decode.rs
++++ b/rmpv/tests/decode.rs
+@@ -7,6 +7,19 @@ fn from_null_decode_value() {
+     assert_eq!(Value::Nil, read_value(&mut &buf[..]).unwrap());
+ }
+ 
++#[test]
++fn reserved_marker_is_rejected() {
++    use std::io::ErrorKind;
++
++    for buf in [&[0xc1][..], &[0x91, 0xc1][..]] {
++        let err = read_value(&mut &buf[..]).unwrap_err();
++        match err {
++            Error::InvalidMarkerRead(err) => assert_eq!(ErrorKind::InvalidData, err.kind()),
++            other => panic!("expected InvalidMarkerRead, got {other:?}"),
++        }
++    }
++}
++
+ #[test]
+ fn from_pfix_decode_value() {
+     let buf = [0x1f];
+diff --git a/rmpv/tests/decode_ref.rs b/rmpv/tests/decode_ref.rs
+index 0db8fa6..215a393 100644
+--- a/rmpv/tests/decode_ref.rs
++++ b/rmpv/tests/decode_ref.rs
+@@ -638,11 +638,15 @@ fn from_complex_value_using_cursor() {
+ 
+ #[test]
+ fn from_reserved() {
+-    let buf = [0xc1];
++    use std::io::ErrorKind;
+ 
+-    let mut rd = &buf[..];
+-
+-    assert_eq!(ValueRef::Nil, read_value_ref(&mut rd).unwrap());
++    for buf in [&[0xc1][..], &[0x91, 0xc1][..]] {
++        let err = read_value_ref(&mut &buf[..]).unwrap_err();
++        match err {
++            Error::InvalidMarkerRead(err) => assert_eq!(ErrorKind::InvalidData, err.kind()),
++            other => panic!("expected InvalidMarkerRead, got {other:?}"),
++        }
++    }
+ }
+ 
+ #[test]
